@@ -10,7 +10,8 @@ save persistence all work on a real phone.
 
 ## What's here
 
-- `diagram.png` — one-page diagram of how the pieces fit together
+- `scripts/make_diagram.py` — generates the one-page diagram of
+  how the pieces fit together (Pillow; run it to get `diagram.png`)
   (Japanese).
 - `HOWTO-ja.md` — full how-to in Japanese, including a copy-paste
   prompt you can send to your own Muse to build the same thing.
