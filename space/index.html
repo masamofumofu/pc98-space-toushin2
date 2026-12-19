@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>闘神都市Ⅱ</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #14151a;
+    color: #d8d5cc;
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+    min-height: 100dvh;
+    padding: 14px 12px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+  }
+  main { max-width: 920px; margin: 0 auto; }
+
+  /* PC-98 monitor-ish bezel */
+  .monitor {
+    background: linear-gradient(180deg, #cfcabd 0%, #b8b2a2 100%);
+    border-radius: 14px;
+    padding: clamp(10px, 2.5vw, 22px) clamp(10px, 2.5vw, 22px) clamp(8px, 2vw, 14px);
+    box-shadow: 0 18px 44px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.6);
+  }
+  .screen {
+    background: #000;
+    border-radius: 6px;
+    padding: 6px;
+    box-shadow: inset 0 0 0 2px #2a2a2e, inset 0 0 24px rgba(0,0,0,.9);
+    position: relative;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 640 / 400;
+    background: #000;
+    image-rendering: pixelated;
+    outline: none;
+    touch-action: none;
+  }
+  canvas:focus-visible { box-shadow: 0 0 0 3px #7fb069; }
+  .bezel-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 4px 2px;
+    color: #4c483e; font-size: 12px; letter-spacing: .14em;
+  }
+  .led {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: #8a8574; box-shadow: inset 0 1px 2px rgba(0,0,0,.4);
+    flex: none;
+  }
+  .led.on { background: #69c24a; box-shadow: 0 0 8px rgba(105,194,74,.9); }
+  .bezel-row .model { font-weight: 700; }
+  .bezel-row .spacer { flex: 1; }
+
+  #status {
+    min-height: 1.5em;
+    margin: 14px 2px 4px;
+    font-size: 14px;
+    color: #b9e29a;
+    text-align: center;
+  }
+  #status.error { color: #ff9d8a; }
+  #save-status {
+    min-height: 1.5em;
+    margin: 2px 2px 4px;
+    font-size: 12.5px;
+    color: #8f9a7d;
+    text-align: center;
+  }
+  #save-status.warn { color: #d8a24a; }
+
+  /* Touch / mouse pad */
+  .pad {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 16px; margin: 10px auto 4px; max-width: 640px;
+    user-select: none; -webkit-user-select: none;
+  }
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 52px);
+    grid-template-rows: repeat(3, 52px);
+    gap: 4px;
+  }
+  .actions { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+  .pad button {
+    appearance: none;
+    border: 1px solid #3a3d47;
+    background: linear-gradient(180deg, #2b2e38, #1e2028);
+    color: #e8e5da;
+    border-radius: 12px;
+    font-size: 17px;
+    min-height: 48px;
+    cursor: pointer;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .pad button:active, .pad button.held { background: #3d5a34; border-color: #69c24a; }
+  .dpad .up    { grid-area: 1 / 2; }
+  .dpad .left  { grid-area: 2 / 1; }
+  .dpad .right { grid-area: 2 / 3; }
+  .dpad .down  { grid-area: 3 / 2; }
+  .actions button { padding: 0 22px; font-size: 15px; white-space: nowrap; }
+  .actions .decide { background: linear-gradient(180deg, #7a4a2b, #5d3720); border-color: #a06a42; }
+
+  .notes {
+    margin: 16px auto 6px; max-width: 640px;
+    font-size: 13px; line-height: 1.8; color: #9b978a; text-align: center;
+  }
+  .notes strong { color: #cfcabd; font-weight: 600; }
+  .reset-row { margin: 10px auto 18px; text-align: center; }
+  #reset-save {
+    appearance: none;
+    border: 1px solid #3a3d47;
+    background: transparent;
+    color: #9b978a;
+    border-radius: 999px;
+    font-size: 12.5px;
+    padding: 8px 18px;
+    min-height: 40px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #reset-save.armed { border-color: #a04a3a; color: #ff9d8a; }
+</style>
+</head>
+<body>
+<main>
+  <div class="monitor">
+    <div class="screen">
+      <canvas id="canvas" width="640" height="400" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+    </div>
+    <div class="bezel-row">
+      <span class="led" id="led"></span>
+      <span class="model">PC-9801</span>
+      <span class="spacer"></span>
+      <span>闘神都市II Ver 1.01</span>
+    </div>
+  </div>
+
+  <div id="status" role="status">読み込み中…</div>
+  <div id="save-status" role="status">セーブ保存：準備中…</div>
+
+  <div class="pad" aria-label="操作パッド">
+    <div class="dpad">
+      <button type="button" class="up"    data-key="ArrowUp"    data-code="ArrowUp"    data-keycode="38" aria-label="上">▲</button>
+      <button type="button" class="left"  data-key="ArrowLeft"  data-code="ArrowLeft"  data-keycode="37" aria-label="左">◀</button>
+      <button type="button" class="right" data-key="ArrowRight" data-code="ArrowRight" data-keycode="39" aria-label="右">▶</button>
+      <button type="button" class="down"  data-key="ArrowDown"  data-code="ArrowDown"  data-keycode="40" aria-label="下">▼</button>
+    </div>
+    <div class="actions">
+      <button type="button" class="decide" data-key="Enter"  data-code="Enter"  data-keycode="13">決定（Enter）</button>
+      <button type="button" data-key="Escape" data-code="Escape" data-keycode="27">取消（Esc）</button>
+      <button type="button" data-key=" "      data-code="Space"  data-keycode="32">スペース</button>
+    </div>
+  </div>
+
+  <p class="notes">
+    画面をクリック（タップ）してから、キーボード／マウス、または上のパッドで操作できます。<br>
+    起動まで20〜30秒ほど。ゲーム内でセーブすると、この端末のブラウザに自動保存され、次回も続きから遊べます。<br>
+    <strong>闘神都市II</strong>はアリスソフトの「配布フリー」宣言作品。NP2kai（WASM）＋FreeDOS(98)上で動作しています。
+  </p>
+  <div class="reset-row">
+    <button type="button" id="reset-save">セーブを消して最初から</button>
+  </div>
+</main>
+
+<script>
+var statusEl = document.getElementById('status');
+var ledEl = document.getElementById('led');
+var canvasEl = document.getElementById('canvas');
+var booted = false;
+
+function setStatus(t) {
+  if (!t) return;
+  if (/^Running/.test(t)) t = 'エミュレータ起動中…ゲーム画面が出るまで20〜30秒ほど待ってください。';
+  else if (/Downloading|Preparing/.test(t)) t = '読み込み中…';
+  statusEl.textContent = t;
+  if (!booted && /エミュレータ起動中/.test(t)) { booted = true; ledEl.classList.add('on'); }
+}
+function setError(t) {
+  statusEl.textContent = t;
+  statusEl.classList.add('error');
+}
+
+async function fetchBytes(url, label) {
+  var r = await fetch(url);
+  if (!r.ok) throw new Error(label + 'の取得に失敗しました（' + r.status + '）');
+  var total = Number(r.headers.get('Content-Length')) || 0;
+  if (!r.body || !r.body.getReader) return new Uint8Array(await r.arrayBuffer());
+  var reader = r.body.getReader();
+  var chunks = [], received = 0;
+  for (;;) {
+    var res = await reader.read();
+    if (res.done) break;
+    chunks.push(res.value);
+    received += res.value.length;
+    if (total > 0) {
+      var pct = Math.min(99, Math.floor(received / total * 100));
+      setStatus(label + '取得中… ' + pct + '%');
+    }
+  }
+  var out = new Uint8Array(received), off = 0;
+  for (var i = 0; i < chunks.length; i++) { out.set(chunks[i], off); off += chunks[i].length; }
+  return out;
+}
+
+async function fetchHdd(url) {
+  var bytes = await fetchBytes(url, 'HDDイメージ');
+  // サーバが Content-Encoding: gzip で返した場合はブラウザが展開済み。
+  // gzipマジック(1f 8b)が無ければそのまま使う。
+  if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('このブラウザはgzip展開（DecompressionStream）に未対応のため起動できません。');
+  }
+  setStatus('HDDイメージ展開中（16MB→250MB）…');
+  var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/* ---- セーブ永続化 ----
+   HDDイメージ全体(約250MB)は保存せず、起動時の原本と比べて
+   変わった64KBブロックだけをIndexedDBに保存し、次回起動時に
+   原本へ重ねて復元する。ゲームのセーブや一時ファイルの書き込みは
+   数ブロック分に収まるので、保存は軽く済む。 */
+var saveStatusEl = document.getElementById('save-status');
+var BLOCK_SIZE = 65536;
+var saveState = {
+  enabled: false, db: null,
+  origHashes: null, origSize: 0, fingerprint: 0,
+  baselineMtime: 0, lastSeenMtime: 0,
+  scanning: false, timer: null, lastSignature: null, restored: 0
+};
+function setSaveStatus(t, warn) {
+  saveStatusEl.textContent = t;
+  saveStatusEl.classList.toggle('warn', !!warn);
+}
+function hashBlock(bytes, off, len) {
+  var h = 0x811c9dc5, end = off + len;
+  for (var i = off; i < end; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193); }
+  return h >>> 0;
+}
+function nextTick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+
+function idbOpen() {
+  return new Promise(function (resolve, reject) {
+    if (!window.indexedDB) { reject(new Error('IndexedDB未対応')); return; }
+    var req = indexedDB.open('toushin2-save', 1);
+    req.onupgradeneeded = function () {
+      var db = req.result;
+      if (!db.objectStoreNames.contains('blocks')) db.createObjectStore('blocks', { keyPath: 'offset' });
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+    };
+    req.onsuccess = function () { resolve(req.result); };
+    req.onerror = function () { reject(req.error); };
+    req.onblocked = function () { reject(new Error('IndexedDBがブロックされています')); };
+  });
+}
+function idbRequest(req) {
+  return new Promise(function (resolve, reject) {
+    req.onsuccess = function () { resolve(req.result); };
+    req.onerror = function () { reject(req.error); };
+  });
+}
+function idbTxDone(tx) {
+  return new Promise(function (resolve, reject) {
+    tx.oncomplete = function () { resolve(); };
+    tx.onerror = function () { reject(tx.error); };
+    tx.onabort = function () { reject(tx.error || new Error('保存が中断されました')); };
+  });
+}
+async function idbClearSave(db) {
+  var tx = db.transaction(['blocks', 'meta'], 'readwrite');
+  tx.objectStore('blocks').clear();
+  tx.objectStore('meta').clear();
+  await idbTxDone(tx);
+}
+async function idbPersistDiff(blocks) {
+  var tx = saveState.db.transaction(['blocks', 'meta'], 'readwrite');
+  var bs = tx.objectStore('blocks');
+  bs.clear();
+  blocks.forEach(function (b) { bs.put({ offset: b.offset, data: b.data }); });
+  tx.objectStore('meta').put({
+    key: 'meta', size: saveState.origSize, fingerprint: saveState.fingerprint,
+    blockSize: BLOCK_SIZE, savedAt: Date.now(), count: blocks.length
+  });
+  await idbTxDone(tx);
+}
+
+/* 原本のブロックハッシュを計算し、保存済み差分があれば重ねて復元する */
+async function prepareHdd(hdi) {
+  saveState.origSize = hdi.length;
+  var n = Math.ceil(hdi.length / BLOCK_SIZE);
+  var hashes = new Uint32Array(n);
+  var fp = 0x811c9dc5;
+  for (var i = 0; i < n; i++) {
+    var off = i * BLOCK_SIZE;
+    var h = hashBlock(hdi, off, Math.min(BLOCK_SIZE, hdi.length - off));
+    hashes[i] = h;
+    fp ^= h; fp = Math.imul(fp, 0x01000193);
+    if (i % 128 === 127) await nextTick();
+  }
+  saveState.origHashes = hashes;
+  saveState.fingerprint = fp >>> 0;
+  try {
+    saveState.db = await idbOpen();
+    var tx = saveState.db.transaction(['blocks', 'meta'], 'readonly');
+    var meta = await idbRequest(tx.objectStore('meta').get('meta'));
+    var blocks = await idbRequest(tx.objectStore('blocks').getAll());
+    if (meta && blocks && blocks.length &&
+        meta.size === saveState.origSize &&
+        meta.fingerprint === saveState.fingerprint &&
+        meta.blockSize === BLOCK_SIZE) {
+      var sig = [];
+      blocks.sort(function (a, b) { return a.offset - b.offset; });
+      blocks.forEach(function (b) {
+        if (b.offset >= 0 && b.offset < hdi.length && b.data) {
+          var len = Math.min(b.data.length, hdi.length - b.offset);
+          hdi.set(b.data.subarray(0, len), b.offset);
+          sig.push(b.offset + ':' + hashBlock(hdi, b.offset, Math.min(BLOCK_SIZE, hdi.length - b.offset)));
+        }
+      });
+      saveState.restored = blocks.length;
+      saveState.lastSignature = sig.join(',');
+      var when = meta.savedAt ? new Date(meta.savedAt).toLocaleString('ja-JP') : '';
+      setSaveStatus('セーブ保存：前回の続きを復元しました' + (when ? '（' + when + ' 時点）' : ''));
+    } else {
+      if (meta) await idbClearSave(saveState.db); // 原本が変わっていたら古い差分は捨てる
+      setSaveStatus('セーブ保存：ゲーム内でセーブすると、この端末に自動保存されます');
+    }
+    saveState.enabled = true;
+  } catch (e) {
+    console.warn('セーブ保存を利用できません', e);
+    saveState.enabled = false;
+    setSaveStatus('セーブ保存：このブラウザでは保存できません（タブを閉じると消えます）', true);
+  }
+  return hdi;
+}
+
+function hddNode() {
+  try { return Module.FS.lookupPath('/work.hdi', {}).node; } catch (e) { return null; }
+}
+
+/* 現在のHDDイメージと原本を比べ、変わったブロックだけ保存する */
+async function scanAndPersist() {
+  if (!saveState.enabled || saveState.scanning) return;
+  var node = hddNode();
+  if (!node || !node.contents || node.usedBytes !== saveState.origSize) return;
+  saveState.scanning = true;
+  try {
+    var mtimeAtStart = node.mtime;
+    var bytes = node.contents;
+    var changed = [], sig = [];
+    var n = saveState.origHashes.length;
+    var sliceStart = performance.now();
+    for (var i = 0; i < n; i++) {
+      var off = i * BLOCK_SIZE;
+      var len = Math.min(BLOCK_SIZE, saveState.origSize - off);
+      var h = hashBlock(bytes, off, len);
+      if (h !== saveState.origHashes[i]) {
+        changed.push({ offset: off, data: bytes.slice(off, off + len) });
+        sig.push(off + ':' + h);
+      }
+      if (performance.now() - sliceStart > 12) { await nextTick(); sliceStart = performance.now(); }
+    }
+    var nodeAfter = hddNode();
+    if (nodeAfter && nodeAfter.mtime !== mtimeAtStart) {
+      // 走査中に書き込みがあった。落ち着いてからやり直す
+      scheduleScan(1500);
+      return;
+    }
+    var signature = sig.join(',');
+    if (signature === saveState.lastSignature) return;
+    await idbPersistDiff(changed);
+    saveState.lastSignature = signature;
+    var t = new Date().toLocaleTimeString('ja-JP');
+    setSaveStatus('セーブ保存：保存済み（' + t + '）次回も続きから遊べます');
+  } catch (e) {
+    console.warn('セーブ保存に失敗', e);
+    setSaveStatus('セーブ保存：保存に失敗しました（空き容量を確認してください）', true);
+  } finally {
+    saveState.scanning = false;
+  }
+}
+function scheduleScan(delay) {
+  if (saveState.timer) clearTimeout(saveState.timer);
+  saveState.timer = setTimeout(function () { saveState.timer = null; scanAndPersist(); }, delay);
+}
+/* HDDへの書き込みを監視し、静かになったら保存する */
+function startSaveWatcher() {
+  if (!saveState.enabled) return;
+  setInterval(function () {
+    var node = hddNode();
+    if (!node) return;
+    if (node.mtime !== saveState.lastSeenMtime) {
+      saveState.lastSeenMtime = node.mtime;
+      scheduleScan(2500);
+    }
+  }, 1000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') scanAndPersist();
+  });
+  window.addEventListener('pagehide', function () { scanAndPersist(); });
+}
+
+/* セーブ削除（2段階確認） */
+(function () {
+  var btn = document.getElementById('reset-save');
+  var armed = false, armTimer = null;
+  btn.addEventListener('click', async function () {
+    if (!armed) {
+      armed = true;
+      btn.classList.add('armed');
+      btn.textContent = '本当に消す？もう一度押すと最初からになります';
+      armTimer = setTimeout(function () {
+        armed = false; btn.classList.remove('armed');
+        btn.textContent = 'セーブを消して最初から';
+      }, 4000);
+      return;
+    }
+    clearTimeout(armTimer);
+    saveState.enabled = false; // リロード時の自動保存で復活しないように
+    if (saveState.timer) clearTimeout(saveState.timer);
+    btn.disabled = true;
+    btn.textContent = '消しています…';
+    try {
+      var db = saveState.db || await idbOpen();
+      await idbClearSave(db);
+    } catch (e) { console.warn(e); }
+    location.reload();
+  });
+})();
+
+var Module = {
+  canvas: canvasEl,
+  print: function (t) { console.log(t); },
+  printErr: function (t) { console.warn(t); },
+  setStatus: setStatus,
+  locateFile: function (path) { return 'assets/' + path; },
+  preRun: [function () {
+    Module.addRunDependency('data');
+    (async function () {
+      try {
+        setStatus('フォント取得中…');
+        var font = await fetchBytes('assets/font.bmp', 'フォント');
+        var hdi = await fetchHdd('assets/work.hdi.gz');
+        setStatus('セーブ確認中…');
+        hdi = await prepareHdd(hdi);
+        Module.FS.writeFile('/font.bmp', font);
+        Module.FS.writeFile('/work.hdi', hdi);
+        hdi = null;
+        var node = hddNode();
+        if (node) saveState.lastSeenMtime = saveState.baselineMtime = node.mtime;
+        startSaveWatcher();
+        var cfg = '[NekoProject21kai]\n' +
+          'HDD1FILE = /work.hdi\n' +
+          'ExMemory = 13\nclk_base = 2457600\nclk_mult = 20\n';
+        Module.FS.writeFile('/np21kai.cfg', cfg);
+        setStatus('起動中…（FreeDOS→ゲーム自動起動）');
+      } catch (e) {
+        setError('エラー: ' + e.message);
+        console.error(e);
+      }
+      Module.removeRunDependency('data');
+    })();
+  }]
+};
+
+// 矢印キー／スペースでページがスクロールしないように
+window.addEventListener('keydown', function (e) {
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].indexOf(e.key) >= 0) e.preventDefault();
+}, { passive: false });
+
+// 画面パッド → キーボードイベントとしてエミュレータへ
+function sendKey(type, btn) {
+  var ev = new KeyboardEvent(type, {
+    key: btn.dataset.key,
+    code: btn.dataset.code,
+    bubbles: true, cancelable: true
+  });
+  Object.defineProperty(ev, 'keyCode', { value: Number(btn.dataset.keycode) });
+  Object.defineProperty(ev, 'which', { value: Number(btn.dataset.keycode) });
+  canvasEl.dispatchEvent(ev);
+}
+document.querySelectorAll('.pad button').forEach(function (btn) {
+  var repeatTimer = null, repeatInterval = null;
+  function stop() {
+    if (repeatTimer) { clearTimeout(repeatTimer); repeatTimer = null; }
+    if (repeatInterval) { clearInterval(repeatInterval); repeatInterval = null; }
+    if (btn.classList.contains('held')) {
+      btn.classList.remove('held');
+      sendKey('keyup', btn);
+    }
+  }
+  btn.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    btn.setPointerCapture(e.pointerId);
+    btn.classList.add('held');
+    sendKey('keydown', btn);
+    repeatTimer = setTimeout(function () {
+      repeatInterval = setInterval(function () { sendKey('keydown', btn); }, 130);
+    }, 380);
+  });
+  btn.addEventListener('pointerup', stop);
+  btn.addEventListener('pointercancel', stop);
+  btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+});
+</script>
+<script src="assets/emnp21kai_sdl2.js"></script>
+</body>
+</html>
